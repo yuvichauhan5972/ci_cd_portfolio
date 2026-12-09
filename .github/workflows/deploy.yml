@@ -5,7 +5,6 @@ on:
   push:
     branches:
       - main
-
   workflow_dispatch:
 
 permissions:
@@ -20,14 +19,11 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      - name: Check HTML File
-        run: test -f index.html
-
-      - name: Check CSS File
-        run: test -f style.css
-
-      - name: Check JavaScript File
-        run: test -f script.js
+      - name: Check Website Files
+        run: |
+          test -f index.html
+          test -f style.css
+          test -f script.js
 
       - name: Validate HTML References
         run: |
@@ -43,17 +39,25 @@ jobs:
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      - name: Copy Website Files to EC2
+      - name: Prepare EC2 Directory
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            mkdir -p /home/ubuntu/cicd-portfolio
+
+      - name: Copy Files to EC2
         uses: appleboy/scp-action@v0.1.7
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
           source: "index.html,style.css,script.js"
-          target: "/var/www/cicd-portfolio"
-          overwrite: true
+          target: "/home/ubuntu/cicd-portfolio"
 
-      - name: Configure and Reload Nginx
+      - name: Deploy Website to Nginx
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.EC2_HOST }}
@@ -61,8 +65,11 @@ jobs:
           key: ${{ secrets.EC2_SSH_KEY }}
           script: |
             sudo mkdir -p /var/www/cicd-portfolio
-            sudo chown -R ubuntu:ubuntu /var/www/cicd-portfolio
-            sudo chmod -R 755 /var/www/cicd-portfolio
+
+            sudo install -m 644 /home/ubuntu/cicd-portfolio/index.html /var/www/cicd-portfolio/index.html
+            sudo install -m 644 /home/ubuntu/cicd-portfolio/style.css /var/www/cicd-portfolio/style.css
+            sudo install -m 644 /home/ubuntu/cicd-portfolio/script.js /var/www/cicd-portfolio/script.js
+
             sudo nginx -t
             sudo systemctl enable nginx
             sudo systemctl reload nginx
