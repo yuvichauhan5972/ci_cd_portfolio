@@ -1,3 +1,4 @@
+
 name: HTML CSS JS CI CD Pipeline
 
 on:
@@ -13,6 +14,7 @@ jobs:
   test:
     name: Test Website
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
@@ -26,7 +28,7 @@ jobs:
       - name: Check JavaScript File
         run: test -f script.js
 
-      - name: Check HTML References
+      - name: Validate HTML References
         run: |
           grep -q 'style.css' index.html
           grep -q 'script.js' index.html
@@ -35,9 +37,45 @@ jobs:
     name: Deploy to AWS EC2
     runs-on: ubuntu-latest
     needs: test
+
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
+
+      - name: Install Nginx and Prepare EC2
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.EC2_HOST }}
+          username: ${{ secrets.EC2_USER }}
+          key: ${{ secrets.EC2_SSH_KEY }}
+          script: |
+            if ! command -v nginx >/dev/null 2>&1; then
+              sudo apt-get update
+              sudo apt-get install nginx -y
+            fi
+
+            sudo mkdir -p /var/www/cicd-portfolio
+            sudo chown -R ubuntu:ubuntu /var/www/cicd-portfolio
+            sudo chmod 755 /var/www/cicd-portfolio
+
+            sudo tee /etc/nginx/sites-available/cicd-portfolio > /dev/null <<'EOF'
+            server {
+                listen 80;
+                server_name _;
+                root /var/www/cicd-portfolio;
+                index index.html;
+
+                location / {
+                    try_files $uri $uri/ =404;
+                }
+            }
+            EOF
+
+            sudo ln -sfn /etc/nginx/sites-available/cicd-portfolio /etc/nginx/sites-enabled/cicd-portfolio
+            sudo rm -f /etc/nginx/sites-enabled/default
+            sudo nginx -t
+            sudo systemctl enable nginx
+            sudo systemctl start nginx
 
       - name: Copy Website Files to EC2
         uses: appleboy/scp-action@v0.1.7
@@ -47,14 +85,15 @@ jobs:
           key: ${{ secrets.EC2_SSH_KEY }}
           source: "index.html,style.css,script.js"
           target: "/var/www/cicd-portfolio"
+          overwrite: true
 
-      - name: Deploy Website
+      - name: Restart Nginx
         uses: appleboy/ssh-action@v1.2.0
         with:
           host: ${{ secrets.EC2_HOST }}
           username: ${{ secrets.EC2_USER }}
           key: ${{ secrets.EC2_SSH_KEY }}
           script: |
-            sudo chown -R ubuntu:ubuntu /var/www/cicd-portfolio
             sudo nginx -t
-            sudo systemctl reload nginx
+            sudo systemctl restart nginx
+            ls -l /var/www/cicd-portfolio
